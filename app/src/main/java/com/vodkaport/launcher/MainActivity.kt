@@ -1,7 +1,5 @@
 package com.vodkaport.launcher
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
@@ -13,7 +11,6 @@ import android.os.Bundle
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -45,24 +42,12 @@ private val Panel = Color(0xCC171B2C)
 private val White = Color(0xFFF4F5FA)
 
 class MainActivity : ComponentActivity() {
-    private val videoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
-            try { contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            catch (_: SecurityException) { }
-            getSharedPreferences("vodka", MODE_PRIVATE).edit().putString("intro_uri", it.toString()).apply()
-            recreate()
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Pink, secondary = Cyan, background = Night, surface = Panel)) {
-                VodkaApp(
-                    onPickVideo = { videoPicker.launch(arrayOf("video/mp4", "video/*")) },
-                    savedVideo = getSharedPreferences("vodka", MODE_PRIVATE).getString("intro_uri", null),
-                    onLaunchGame = { launchConfiguredGame(it) }
-                )
+                VodkaApp(onLaunchGame = { launchConfiguredGame(it) })
             }
         }
     }
@@ -83,7 +68,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun VodkaApp(onPickVideo: () -> Unit, savedVideo: String?, onLaunchGame: (String) -> String) {
+private fun VodkaApp(onLaunchGame: (String) -> String) {
     var introPlayed by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf("HOME") }
     var status by remember { mutableStateOf("ГОТОВ К НАСТРОЙКЕ") }
@@ -100,7 +85,7 @@ private fun VodkaApp(onPickVideo: () -> Unit, savedVideo: String?, onLaunchGame:
         else {
             ViceCityBackdrop()
             when (page) {
-                "SETTINGS" -> SettingsPage(gamePackage, { gamePackage = it }, onPickVideo,
+                "SETTINGS" -> SettingsPage(gamePackage, { gamePackage = it },
                     graphics, { graphics = it }, fps, { fps = it }, volume, { volume = it },
                     showController, { showController = it }, controllerAlpha, { controllerAlpha = it },
                     controllerScale, { controllerScale = it }, { page = "HOME" })
@@ -128,9 +113,11 @@ private fun IntroPlayer(onFinished: () -> Unit) {
             onFinished()
         }
     }
-    LaunchedEffect(Unit) {
-        delay(25_000)
-        if (!finished && !failed) failed = true
+    LaunchedEffect(failed) {
+        if (!failed && !finished) {
+            delay(25_000)
+            if (!finished && !failed) failed = true
+        }
     }
     DisposableEffect(Unit) {
         onDispose { webViewRef?.destroy(); webViewRef = null }
@@ -243,7 +230,7 @@ private fun MenuButton(title: String, subtitle: String, onClick: () -> Unit, pri
 
 @Composable
 private fun SettingsPage(
-    gamePackage: String, onPackageChange: (String) -> Unit, onPickVideo: () -> Unit,
+    gamePackage: String, onPackageChange: (String) -> Unit,
     graphics: Float, onGraphics: (Float) -> Unit, fps: Float, onFps: (Float) -> Unit,
     volume: Float, onVolume: (Float) -> Unit, showController: Boolean, onShowController: (Boolean) -> Unit,
     alpha: Float, onAlpha: (Float) -> Unit, scale: Float, onScale: (Float) -> Unit, onBack: () -> Unit
@@ -256,8 +243,7 @@ private fun SettingsPage(
         OutlinedTextField(gamePackage, onPackageChange, Modifier.fillMaxWidth(),
             placeholder = { Text("например: com.example.game") }, singleLine = true)
         Spacer(Modifier.height(12.dp))
-        Button(onClick = onPickVideo, modifier = Modifier.fillMaxWidth()) { Text("ИМПОРТИРОВАТЬ ВИДЕО MP4") }
-        Text("Видео выбирается через системный файловый менеджер.", color = White.copy(alpha = .55f), fontSize = 11.sp)
+        Text("Заставка: официальный видеопоток Rockstar Games через YouTube. При отсутствии сети можно пропустить.", color = White.copy(alpha = .65f), fontSize = 12.sp)
         Spacer(Modifier.height(18.dp))
         SettingSlider("Качество графики (для интегрированной игры)", graphics, onGraphics, "ЭКО", "УЛЬТРА")
         SettingSlider("Целевой FPS (настройка-подсказка)", fps, onFps, "30", "120", 30f, 120f)
