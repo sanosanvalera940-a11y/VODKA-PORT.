@@ -1,17 +1,21 @@
 package com.vodkaport.launcher
 
-import android.os.Handler
-import android.os.Looper
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.AssetDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import android.os.Bundle
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -99,91 +103,103 @@ private fun VodkaApp(onLaunchGame: (String) -> String) {
     }
 }
 
-private const val VODKA_INTRO_VIDEO_ID = "OEuYdv4-yqI"
+private const val VODKA_INTRO_ASSET = "startup.mp4"
 
 @Composable
 private fun IntroPlayer(onFinished: () -> Unit) {
-    var failed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var ready by remember { mutableStateOf(false) }
+    var playbackError by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    fun finish() {
-        if (!finished) {
+
+    val player = remember(context) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_OFF
+            volume = 1f
+            val mediaItem = MediaItem.fromUri(Uri.parse("asset:///$VODKA_INTRO_ASSET"))
+            val mediaSource = ProgressiveMediaSource.Factory(
+                DataSource.Factory { AssetDataSource(context) }
+            ).createMediaSource(mediaItem)
+            setMediaSource(mediaSource)
+            prepare()
+        }
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) ready = true
+                if (state == Player.STATE_ENDED) ended = true
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = true
+            }
+        }
+        player.addListener(listener)
+        player.playWhenReady = true
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    LaunchedEffect(ended) {
+        if (ended && !finished) {
+            delay(350)
             finished = true
-            webViewRef?.stopLoading()
             onFinished()
         }
     }
-    LaunchedEffect(failed) {
-        if (!failed && !finished) {
-            delay(12_000)
-            if (!finished && !failed) failed = true
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose { webViewRef?.destroy(); webViewRef = null }
-    }
+
+    val videoAlpha by animateFloatAsState(
+        targetValue = if (ready && !ended && !playbackError) 1f else 0f,
+        animationSpec = tween(durationMillis = 650),
+        label = "introFade"
+    )
+
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        if (!failed && !finished) {
+        if (!playbackError && !finished) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    WebView(context).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.loadsImagesAutomatically = true
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        webChromeClient = WebChromeClient()
-                        addJavascriptInterface(object {
-                            @JavascriptInterface fun ended() {
-                                Handler(Looper.getMainLooper()).post { finish() }
-                            }
-                            @JavascriptInterface fun error() {
-                                Handler(Looper.getMainLooper()).post { failed = true }
-                            }
-                        }, "VodkaBridge")
-                        webViewClient = object : WebViewClient() {
-                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                                if (request.isForMainFrame) Handler(Looper.getMainLooper()).post { failed = true }
-                            }
-                        }
-                        webViewRef = this
-                        val html = """
-                            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-                            <style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{width:100%;height:100%;border:0}</style></head>
-                            <body><div id="player"></div><script>
-                            var player;
-                            function onYouTubeIframeAPIReady(){
-                              player=new YT.Player('player',{videoId:'$VODKA_INTRO_VIDEO_ID',
-                                playerVars:{autoplay:1,mute:1,playsinline:1,controls:0,rel:0,fs:0,iv_load_policy:3,enablejsapi:1,origin:'https://www.youtube.com'},
-                                events:{onReady:function(e){e.target.mute();e.target.playVideo();},
-                                  onStateChange:function(e){if(e.data===0){VodkaBridge.ended();}},
-                                  onError:function(){VodkaBridge.error();}}});
-                            }
-                            var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
-                            tag.onerror=function(){VodkaBridge.error();};
-                            document.head.appendChild(tag);
-                            </script></body></html>
-                        """.trimIndent()
-                        loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
+                modifier = Modifier.fillMaxSize().alpha(videoAlpha),
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        this.player = player
                     }
                 },
-                update = { webViewRef = it }
+                update = { it.player = player }
             )
-        } else if (failed && !finished) {
-            Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            TextButton(
+                onClick = {
+                    if (!finished) {
+                        finished = true
+                        player.stop()
+                        onFinished()
+                    }
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+            ) {
+                Text("ПРОПУСТИТЬ  ›", color = White, fontWeight = FontWeight.Bold)
+            }
+        } else if (playbackError && !finished) {
+            Column(
+                Modifier.fillMaxWidth().padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text("VODKA PORT", color = Pink, fontSize = 30.sp, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(12.dp))
-                Text("Видео не удалось запустить. Проверь подключение или продолжи в главное меню.",
-                    color = White, fontSize = 14.sp)
+                Text(
+                    "Не удалось открыть локальную заставку. Главное меню доступно без зависания на чёрном экране.",
+                    color = White, fontSize = 14.sp
+                )
                 Spacer(Modifier.height(18.dp))
-                Button(onClick = { finish() }) { Text("ПРОДОЛЖИТЬ БЕЗ ВИДЕО") }
-                TextButton(onClick = { failed = false }) { Text("ПОВТОРИТЬ ЗАГРУЗКУ") }
-            }
-        }
-        if (!finished) {
-            TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                Text("ПРОПУСТИТЬ  ›", color = White, fontWeight = FontWeight.Bold)
+                Button(onClick = { finished = true; onFinished() }) {
+                    Text("ПЕРЕЙТИ В МЕНЮ")
+                }
             }
         }
     }
@@ -244,7 +260,7 @@ private fun SettingsPage(
         OutlinedTextField(gamePackage, onPackageChange, Modifier.fillMaxWidth(),
             placeholder = { Text("например: com.example.game") }, singleLine = true)
         Spacer(Modifier.height(12.dp))
-        Text("Заставка: официальный видеопоток Rockstar Games через YouTube. При отсутствии сети можно пропустить.", color = White.copy(alpha = .65f), fontSize = 12.sp)
+        Text("Заставка воспроизводится локально через Media3 ExoPlayer из app/src/main/assets/startup.mp4.", color = White.copy(alpha = .65f), fontSize = 12.sp)
         Spacer(Modifier.height(18.dp))
         SettingSlider("Качество графики (для интегрированной игры)", graphics, onGraphics, "ЭКО", "УЛЬТРА")
         SettingSlider("Целевой FPS (настройка-подсказка)", fps, onFps, "30", "120", 30f, 120f)
