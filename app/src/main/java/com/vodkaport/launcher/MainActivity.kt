@@ -99,7 +99,7 @@ private fun VodkaApp(onLaunchGame: (String) -> String) {
     }
 }
 
-private const val ROCKSTAR_GTA6_VIDEO_ID = "rz1B4B2yBZY"
+private const val VODKA_INTRO_VIDEO_ID = "OEuYdv4-yqI"
 
 @Composable
 private fun IntroPlayer(onFinished: () -> Unit) {
@@ -115,7 +115,7 @@ private fun IntroPlayer(onFinished: () -> Unit) {
     }
     LaunchedEffect(failed) {
         if (!failed && !finished) {
-            delay(25_000)
+            delay(40_000)
             if (!finished && !failed) failed = true
         }
     }
@@ -132,6 +132,7 @@ private fun IntroPlayer(onFinished: () -> Unit) {
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.loadsImagesAutomatically = true
+                        setBackgroundColor(android.graphics.Color.BLACK)
                         webChromeClient = WebChromeClient()
                         addJavascriptInterface(object {
                             @JavascriptInterface fun ended() {
@@ -153,8 +154,8 @@ private fun IntroPlayer(onFinished: () -> Unit) {
                             <body><div id="player"></div><script>
                             var player;
                             function onYouTubeIframeAPIReady(){
-                              player=new YT.Player('player',{videoId:'$ROCKSTAR_GTA6_VIDEO_ID',
-                                playerVars:{autoplay:1,playsinline:1,controls:0,rel:0,modestbranding:1,fs:0,iv_load_policy:3},
+                              player=new YT.Player('player',{videoId:'$VODKA_INTRO_VIDEO_ID',
+                                playerVars:{autoplay:1,playsinline:1,controls:0,rel:0,modestbranding:1,fs:0,iv_load_policy:3,origin:'https://www.youtube-nocookie.com'},
                                 events:{onReady:function(e){e.target.playVideo();},
                                   onStateChange:function(e){if(e.data===0){VodkaBridge.ended();}},
                                   onError:function(){VodkaBridge.error();}}});
