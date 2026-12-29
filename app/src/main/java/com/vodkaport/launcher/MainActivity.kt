@@ -115,7 +115,7 @@ private fun IntroPlayer(onFinished: () -> Unit) {
     }
     LaunchedEffect(failed) {
         if (!failed && !finished) {
-            delay(40_000)
+            delay(12_000)
             if (!finished && !failed) failed = true
         }
     }
@@ -155,8 +155,8 @@ private fun IntroPlayer(onFinished: () -> Unit) {
                             var player;
                             function onYouTubeIframeAPIReady(){
                               player=new YT.Player('player',{videoId:'$VODKA_INTRO_VIDEO_ID',
-                                playerVars:{autoplay:1,playsinline:1,controls:0,rel:0,modestbranding:1,fs:0,iv_load_policy:3,origin:'https://www.youtube-nocookie.com'},
-                                events:{onReady:function(e){e.target.playVideo();},
+                                playerVars:{autoplay:1,mute:1,playsinline:1,controls:0,rel:0,fs:0,iv_load_policy:3,enablejsapi:1,origin:'https://www.youtube.com'},
+                                events:{onReady:function(e){e.target.mute();e.target.playVideo();},
                                   onStateChange:function(e){if(e.data===0){VodkaBridge.ended();}},
                                   onError:function(){VodkaBridge.error();}}});
                             }
@@ -165,7 +165,7 @@ private fun IntroPlayer(onFinished: () -> Unit) {
                             document.head.appendChild(tag);
                             </script></body></html>
                         """.trimIndent()
-                        loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
+                        loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
                     }
                 },
                 update = { webViewRef = it }
@@ -174,7 +174,7 @@ private fun IntroPlayer(onFinished: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("VODKA PORT", color = Pink, fontSize = 30.sp, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(12.dp))
-                Text("Официальное видео Rockstar сейчас недоступно. Проверь интернет или продолжи без заставки.",
+                Text("Видео не удалось запустить. Проверь подключение или продолжи в главное меню.",
                     color = White, fontSize = 14.sp)
                 Spacer(Modifier.height(18.dp))
                 Button(onClick = { finish() }) { Text("ПРОДОЛЖИТЬ БЕЗ ВИДЕО") }
