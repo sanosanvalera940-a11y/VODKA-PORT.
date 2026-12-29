@@ -2,6 +2,13 @@ package com.vodkaport.launcher
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.os.Bundle
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
@@ -27,10 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -92,11 +95,8 @@ private fun VodkaApp(onPickVideo: () -> Unit, savedVideo: String?, onLaunchGame:
     var controllerAlpha by remember { mutableFloatStateOf(.72f) }
     var controllerScale by remember { mutableFloatStateOf(1f) }
     val context = LocalContext.current
-    val introUri = remember(savedVideo) {
-        savedVideo?.let(Uri::parse) ?: Uri.parse("android.resource://${context.packageName}/${R.raw.intro}")
-    }
     Box(Modifier.fillMaxSize().background(Night)) {
-        if (!introPlayed) IntroPlayer(introUri) { introPlayed = true }
+        if (!introPlayed) IntroPlayer { introPlayed = true }
         else {
             ViceCityBackdrop()
             when (page) {
@@ -114,40 +114,90 @@ private fun VodkaApp(onPickVideo: () -> Unit, savedVideo: String?, onLaunchGame:
     }
 }
 
+private const val ROCKSTAR_GTA6_VIDEO_ID = "rz1B4B2yBZY"
+
 @Composable
-private fun IntroPlayer(uri: Uri, onFinished: () -> Unit) {
-    val context = LocalContext.current
-    val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            repeatMode = Player.REPEAT_MODE_OFF
-            prepare()
-            playWhenReady = true
+private fun IntroPlayer(onFinished: () -> Unit) {
+    var failed by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    fun finish() {
+        if (!finished) {
+            finished = true
+            webViewRef?.stopLoading()
+            onFinished()
         }
     }
-    var ended by remember { mutableStateOf(false) }
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(80); entered = true }
-    val alpha by animateFloatAsState(if (ended) 0f else if (entered) 1f else 0f, label = "introFade")
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) ended = true
-            }
-        }
-        player.addListener(listener)
-        onDispose { player.removeListener(listener); player.release() }
+    LaunchedEffect(Unit) {
+        delay(25_000)
+        if (!finished && !failed) failed = true
     }
-    LaunchedEffect(ended) { if (ended) { delay(550); onFinished() } }
+    DisposableEffect(Unit) {
+        onDispose { webViewRef?.destroy(); webViewRef = null }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        AndroidView(Modifier.fillMaxWidth().aspectRatio(16f / 9f).alpha(alpha), factory = {
-            PlayerView(it).apply {
-                this.player = player
-                useController = false
-                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                setShutterBackgroundColor(android.graphics.Color.BLACK)
+        if (!failed && !finished) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.loadsImagesAutomatically = true
+                        webChromeClient = WebChromeClient()
+                        addJavascriptInterface(object {
+                            @JavascriptInterface fun ended() {
+                                Handler(Looper.getMainLooper()).post { finish() }
+                            }
+                            @JavascriptInterface fun error() {
+                                Handler(Looper.getMainLooper()).post { failed = true }
+                            }
+                        }, "VodkaBridge")
+                        webViewClient = object : WebViewClient() {
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                                if (request.isForMainFrame) Handler(Looper.getMainLooper()).post { failed = true }
+                            }
+                        }
+                        webViewRef = this
+                        val html = """
+                            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+                            <style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{width:100%;height:100%;border:0}</style></head>
+                            <body><div id="player"></div><script>
+                            var player;
+                            function onYouTubeIframeAPIReady(){
+                              player=new YT.Player('player',{videoId:'$ROCKSTAR_GTA6_VIDEO_ID',
+                                playerVars:{autoplay:1,playsinline:1,controls:0,rel:0,modestbranding:1,fs:0,iv_load_policy:3},
+                                events:{onReady:function(e){e.target.playVideo();},
+                                  onStateChange:function(e){if(e.data===0){VodkaBridge.ended();}},
+                                  onError:function(){VodkaBridge.error();}}});
+                            }
+                            var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
+                            tag.onerror=function(){VodkaBridge.error();};
+                            document.head.appendChild(tag);
+                            </script></body></html>
+                        """.trimIndent()
+                        loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
+                    }
+                },
+                update = { webViewRef = it }
+            )
+        } else if (failed && !finished) {
+            Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("VODKA PORT", color = Pink, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.height(12.dp))
+                Text("Официальное видео Rockstar сейчас недоступно. Проверь интернет или продолжи без заставки.",
+                    color = White, fontSize = 14.sp)
+                Spacer(Modifier.height(18.dp))
+                Button(onClick = { finish() }) { Text("ПРОДОЛЖИТЬ БЕЗ ВИДЕО") }
+                TextButton(onClick = { failed = false }) { Text("ПОВТОРИТЬ ЗАГРУЗКУ") }
             }
-        }, update = { it.player = player })
+        }
+        if (!finished) {
+            TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                Text("ПРОПУСТИТЬ  ›", color = White, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
